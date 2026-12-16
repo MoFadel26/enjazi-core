@@ -122,7 +122,8 @@ CONNECTION="Host=$PG_HOST;Port=5432;Database=$PG_DATABASE;Username=$PG_ADMIN_USE
 echo "-- Container Apps environment $CONTAINERAPPS_ENV"
 if ! az containerapp env show -g "$RESOURCE_GROUP" -n "$CONTAINERAPPS_ENV" -o none 2>/dev/null; then
   az containerapp env create -g "$RESOURCE_GROUP" -n "$CONTAINERAPPS_ENV" \
-    --location "$LOCATION" --logs-destination log-analytics -o none
+    --location "$LOCATION" --logs-destination log-analytics \
+    --environment-mode WorkloadProfiles -o none
 fi
 ENV_ID=$(az containerapp env show -g "$RESOURCE_GROUP" -n "$CONTAINERAPPS_ENV" --query id -o tsv)
 # Azure can migrate an existing environment to Express by itself, so this is

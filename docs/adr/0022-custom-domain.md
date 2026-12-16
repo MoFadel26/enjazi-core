@@ -8,10 +8,12 @@
 The app should be served at `enjazi.mofadel.me`, a domain we own.
 
 The environment ADR-0014's script created, `enjazi-core-env`, is now an Express
-environment. The script never asked for Express: new environments are standard
-unless `environmentMode` says `Express`. Microsoft migrates some existing
-environments to it automatically, after a notice, unless the owner opts out,
-and migration sets that property. Express has no custom domains, so
+environment. The script never asked for Express. Microsoft migrates some
+existing environments to it automatically, after a notice, unless the owner
+opts out, and migration sets `environmentMode` to `Express`. A new environment
+created without `--environment-mode` also came out as Express on 2026-12-16,
+although Microsoft's FAQ says new ones are standard by default, so the script
+asks for `WorkloadProfiles` by name. Express has no custom domains, so
 `az containerapp hostname add` fails with `ExpressCustomDomainsNotSupported`.
 Source: <https://learn.microsoft.com/en-us/azure/container-apps/express-faq>.
 
