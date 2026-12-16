@@ -23,6 +23,10 @@
 #                      Deletes the Clerk user when someone deletes their
 #                      account (ADR-0019). Without it that answers 503. Pass
 #                      it on every run once set, as GUEST_SIGNING_KEY.
+#   CUSTOM_DOMAIN      optional; a bare host name such as app.example.com. The
+#                      API then accepts sign-ins from https://<it> as well.
+#                      Binding the name to the app is done by hand, after the
+#                      DNS records exist. Pass it on every run once set.
 #
 # docs/deploy.md gives the order this fits into.
 set -euo pipefail
@@ -47,6 +51,13 @@ ADMIN_EMAIL="${ADMIN_EMAIL:-}"
 GUEST_SIGNING_KEY="${GUEST_SIGNING_KEY:-}"
 CLERK_SECRET_KEY="${CLERK_SECRET_KEY:-}"
 : "${CLERK_AUTHORITY:?set CLERK_AUTHORITY, e.g. https://example-1.clerk.accounts.dev}"
+CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
+# It is compared character for character with the token's azp claim, which is
+# an origin in lower case, so no scheme, path, port or capitals.
+if [ -n "$CUSTOM_DOMAIN" ] && ! [[ "$CUSTOM_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+  echo "CUSTOM_DOMAIN must be a lower case host name only, e.g. app.example.com" >&2
+  exit 1
+fi
 
 echo "-- CLI extension and resource providers"
 az extension add --name containerapp --upgrade --only-show-errors
@@ -126,6 +137,13 @@ APP_ORIGIN="https://$APP_NAME.$(az containerapp env show -g "$RESOURCE_GROUP" -n
 
 echo "-- container app $APP_NAME"
 
+domain_env=""
+if [ -n "$CUSTOM_DOMAIN" ]; then
+  domain_env="
+          - name: Clerk__AuthorizedParties__1
+            value: \"https://$CUSTOM_DOMAIN\""
+fi
+
 admin_env=""
 if [ -n "$ADMIN_EMAIL" ]; then
   admin_env="
@@ -195,7 +213,7 @@ properties:
           - name: Clerk__Authority
             value: "$CLERK_AUTHORITY"
           - name: Clerk__AuthorizedParties__0
-            value: "$APP_ORIGIN"$admin_env$guest_env$clerk_env
+            value: "$APP_ORIGIN"$domain_env$admin_env$guest_env$clerk_env
         probes:
           - type: Startup
             httpGet:
@@ -231,3 +249,9 @@ fi
 echo "-- done"
 echo "https://$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
   --query properties.configuration.ingress.fqdn -o tsv)"
+if [ -n "$CUSTOM_DOMAIN" ]; then
+  # The value of the asuid TXT record that proves the domain is ours.
+  echo "domain verification ID: $(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
+    --query properties.customDomainVerificationId -o tsv)"
+  echo "if $CUSTOM_DOMAIN is not bound yet, see \"Custom domain\" in docs/deploy.md"
+fi
