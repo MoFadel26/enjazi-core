@@ -77,7 +77,11 @@ fi
 : "${IMAGE:?set IMAGE, e.g. ghcr.io/mofadel26/enjazi-core:<commit sha>}"
 
 echo "-- resource group $RESOURCE_GROUP"
-az group create --name "$RESOURCE_GROUP" --location "$LOCATION" -o none
+# Only when missing: create fails on an existing group in another location, and
+# a group's location does not have to match its resources'.
+if ! az group show --name "$RESOURCE_GROUP" -o none 2>/dev/null; then
+  az group create --name "$RESOURCE_GROUP" --location "$LOCATION" -o none
+fi
 
 echo "-- PostgreSQL server $PG_SERVER"
 if az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$PG_SERVER" -o none 2>/dev/null; then
