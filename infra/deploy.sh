@@ -100,13 +100,13 @@ az postgres flexible-server parameter set -g "$RESOURCE_GROUP" --server-name "$P
 
 # 0.0.0.0 to 0.0.0.0 is Azure's notation for "any Azure service", which is how
 # the container app reaches the server: its outbound address is not fixed.
-az postgres flexible-server firewall-rule create -g "$RESOURCE_GROUP" --name "$PG_SERVER" \
-  --rule-name AllowAzureServices --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0 -o none
+az postgres flexible-server firewall-rule create -g "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
+  --name AllowAzureServices --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0 -o none
 
 if ! az postgres flexible-server db show -g "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-    --database-name "$PG_DATABASE" -o none 2>/dev/null; then
+    --name "$PG_DATABASE" -o none 2>/dev/null; then
   az postgres flexible-server db create -g "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-    --database-name "$PG_DATABASE" -o none
+    --name "$PG_DATABASE" -o none
 fi
 
 PG_HOST=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$PG_SERVER" \
