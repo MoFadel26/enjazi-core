@@ -28,7 +28,8 @@ is in `appsettings*.json` or in the image.
 |---|---|---|
 | `ConnectionStrings__Default` | `infra/deploy.sh`, as the Container Apps secret `db-connection` | Npgsql connection string with `SSL Mode=VerifyFull` |
 | `Clerk__Authority` | `infra/deploy.sh`, from `CLERK_AUTHORITY` | Clerk Frontend API URL. Session tokens are checked against its signing keys |
-| `Clerk__AuthorizedParties__0` | `infra/deploy.sh` | `https://<app>.<environment domain>`, the only origin whose tokens are accepted |
+| `Clerk__AuthorizedParties__0` | `infra/deploy.sh` | `https://<app>.<environment domain>`, an origin whose tokens are accepted |
+| `Clerk__AuthorizedParties__1` | `infra/deploy.sh`, from `CUSTOM_DOMAIN`, only if set | `https://<custom domain>`, the other accepted origin |
 | `Bootstrap__AdminEmail` | `infra/deploy.sh`, from `ADMIN_EMAIL`, only if set | Account made admin on its first sign-in |
 | `Guest__SigningKey` | `infra/deploy.sh`, from `GUEST_SIGNING_KEY`, as the Container Apps secret `guest-signing-key`, only if set | Base64, 32 or more bytes (`openssl rand -base64 48`). Signs guest tokens. Without it guest mode is off and `POST /api/auth/guest` answers 503 |
 | `Clerk__SecretKey` | `infra/deploy.sh`, from `CLERK_SECRET_KEY`, as the Container Apps secret `clerk-secret-key`, only if set | Clerk secret key. Deletes the Clerk user when someone deletes their account (ADR-0019). Without it `DELETE /api/auth/me` answers 503 for a Clerk account; a guest can still delete theirs |
@@ -49,6 +50,7 @@ is in `appsettings*.json` or in the image.
 | `ADMIN_EMAIL` | no | Becomes `Bootstrap__AdminEmail` |
 | `GUEST_SIGNING_KEY` | no, but pass it on every run once set | Becomes `Guest__SigningKey`. A run without it removes the secret |
 | `CLERK_SECRET_KEY` | no, but pass it on every run once set | Becomes `Clerk__SecretKey`. A run without it removes the secret |
+| `CUSTOM_DOMAIN` | no, but pass it on every run once set | Lower case host name, e.g. `enjazi.mofadel.me`. Becomes `Clerk__AuthorizedParties__1`. A run without it makes sign-in on that name fail |
 
 The image build reads `VITE_CLERK_PUBLISHABLE_KEY`, the Clerk publishable
 key, which Vite writes into the bundle. The workflow passes it from the
@@ -140,6 +142,100 @@ Needs the Azure CLI and the GitHub CLI, both signed in.
    admin from its first request.
 
 From then on every push to `main` that passes the checks is deployed.
+
+## Custom domain
+
+The app has to be in a standard Container Apps environment. Express
+environments have no custom domains: `az containerapp hostname add` fails with
+`ExpressCustomDomainsNotSupported`. Azure can migrate an existing environment to
+Express after sending a notice, so `infra/deploy.sh` stops if it finds one.
+Microsoft says it does not select environments that use a feature Express
+lacks, and a custom domain is one (ADR-0022).
+
+The example is `enjazi.mofadel.me`. The order matters: Azure checks the DNS
+records before it accepts the name and issues the certificate.
+
+1. Run `infra/deploy.sh` with `CUSTOM_DOMAIN` set, along with the variables
+   from step 5 above and `GUEST_SIGNING_KEY` and `CLERK_SECRET_KEY` if the app
+   uses them. `PG_ADMIN_PASSWORD` must be the stored value the old app already
+   uses. Do not run the line in step 5 that generates one: the script sets the
+   server's password, and the old app would lose the database. When the app
+   does not exist yet, `IMAGE` is required, and this has to happen before a
+   workflow that names the app reaches `main`, or its deploy job fails.
+
+   ```sh
+   export CUSTOM_DOMAIN=enjazi.mofadel.me
+   infra/deploy.sh
+   ```
+
+2. Read the app's host name and the domain verification ID:
+
+   ```sh
+   az containerapp show -g enjazi-core-rg -n enjazi-app \
+     --query properties.configuration.ingress.fqdn -o tsv
+   az containerapp show -g enjazi-core-rg -n enjazi-app \
+     --query properties.customDomainVerificationId -o tsv
+   ```
+
+3. At the DNS provider, add these two records, or change them if they exist.
+   Host names are relative to the zone (`mofadel.me`), so `<sub>` is `enjazi`:
+
+   | Type | Host | Value |
+   |---|---|---|
+   | CNAME | `<sub>` | the app's host name |
+   | TXT | `asuid.<sub>` | the verification ID |
+
+   The verification ID is the same for every app in the subscription, so a TXT
+   record made for an earlier app in it already has the right value; compare
+   it, do not add a second one.
+
+   The CNAME has to point straight at the app. A proxy or another CNAME in
+   between stops the certificate from being issued and renewed. If the zone
+   has CAA records, one has to allow `digicert.com`. Wait until the first
+   prints the host name from step 2 and the second prints the verification ID:
+
+   ```sh
+   dig +short CNAME enjazi.mofadel.me
+   dig +short TXT asuid.enjazi.mofadel.me
+   ```
+
+4. Add the name to the app, then bind it with a free managed certificate. The
+   second command can take several minutes.
+
+   ```sh
+   az containerapp hostname add --hostname enjazi.mofadel.me \
+     -g enjazi-core-rg -n enjazi-app
+   az containerapp hostname bind --hostname enjazi.mofadel.me \
+     -g enjazi-core-rg -n enjazi-app \
+     --environment enjazi-core-cae --validation-method CNAME
+   ```
+
+5. Clerk. A development instance, which this app uses (ADR-0015), needs no
+   change in the dashboard.
+
+6. Check it, then sign in on the new address:
+
+   ```sh
+   curl -i https://enjazi.mofadel.me/healthz
+   ```
+
+   After the next run of `infra/deploy.sh`, confirm the name is still bound:
+
+   ```sh
+   az containerapp hostname list -g enjazi-core-rg -n enjazi-app
+   ```
+
+7. Only when the new address works, delete the old Express app and its
+   environment. The database stays; both apps use the same one. Until then, do
+   not merge a database migration: the workflow updates only `enjazi-app`, and
+   the old app would run old code on the new schema. First check that
+   `dig +short CNAME enjazi.mofadel.me` prints the `enjazi-app` host name, so
+   no record is left pointing at a deleted app.
+
+   ```sh
+   az containerapp delete -g enjazi-core-rg -n enjazi-core
+   az containerapp env delete -g enjazi-core-rg -n enjazi-core-env
+   ```
 
 ## Running the image locally
 
