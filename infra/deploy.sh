@@ -32,8 +32,9 @@ RESOURCE_GROUP=enjazi-core-rg            # also in .github/workflows/deploy.yml
 PG_SERVER=enjazi-core-db                 # globally unique: <name>.postgres.database.azure.com
 PG_ADMIN_USER=enjazi
 PG_DATABASE=enjazi_core
-CONTAINERAPPS_ENV=enjazi-core-env
-APP_NAME=enjazi-core                     # also in .github/workflows/deploy.yml
+# Must be a standard environment, not Express: Express has no custom domains.
+CONTAINERAPPS_ENV=enjazi-core-cae
+APP_NAME=enjazi-app                      # also in .github/workflows/deploy.yml
 
 : "${PG_ADMIN_PASSWORD:?set PG_ADMIN_PASSWORD}"
 # Letters and digits only, so the password needs no quoting in the connection
@@ -104,9 +105,19 @@ CONNECTION="Host=$PG_HOST;Port=5432;Database=$PG_DATABASE;Username=$PG_ADMIN_USE
 echo "-- Container Apps environment $CONTAINERAPPS_ENV"
 if ! az containerapp env show -g "$RESOURCE_GROUP" -n "$CONTAINERAPPS_ENV" -o none 2>/dev/null; then
   az containerapp env create -g "$RESOURCE_GROUP" -n "$CONTAINERAPPS_ENV" \
-    --location "$LOCATION" -o none
+    --location "$LOCATION" --logs-destination log-analytics -o none
 fi
 ENV_ID=$(az containerapp env show -g "$RESOURCE_GROUP" -n "$CONTAINERAPPS_ENV" --query id -o tsv)
+# Azure can migrate an existing environment to Express by itself, so this is
+# checked on every run and not only when the environment is created. Read with
+# a pinned API version: the one the containerapp extension uses has no
+# environmentMode.
+env_mode=$(az resource show --ids "$ENV_ID" --api-version 2026-07-01 \
+  --query properties.environmentMode -o tsv)
+if [ "$env_mode" = Express ]; then
+  echo "$CONTAINERAPPS_ENV is an Express environment, which has no custom domains. Use a standard one (docs/deploy.md)." >&2
+  exit 1
+fi
 # The app's URL is its name under the environment's domain, known before the
 # app exists. Clerk puts the origin in each token's azp claim and the API
 # accepts only the origins listed here.

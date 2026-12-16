@@ -25,7 +25,7 @@ env:
   IMAGE: ghcr.io/mofadel26/enjazi-core
   # Must match RESOURCE_GROUP and APP_NAME in infra/deploy.sh.
   RESOURCE_GROUP: enjazi-core-rg
-  APP_NAME: enjazi-core
+  APP_NAME: enjazi-app
 
 jobs:
   api-tests:
