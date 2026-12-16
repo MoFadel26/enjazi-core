@@ -4,8 +4,9 @@
 # configuration is applied again from the values below.
 #
 # Needs the az CLI, logged in (az login), and in the environment:
-#   PG_ADMIN_PASSWORD  letters and digits only, 16 or more characters. Pass
-#                      the same one every run; the server is set to it.
+#   PG_ADMIN_PASSWORD  letters, digits and hyphens, 16 or more characters, not
+#                      starting with a hyphen. Pass the same one every run:
+#                      the server is set to it, and every app on it uses it.
 #   IMAGE              the image to run. Required on the first run, when the
 #                      container app does not exist. Later runs keep the image
 #                      that is running, which the deploy workflow sets.
@@ -34,17 +35,18 @@ set -euo pipefail
 LOCATION=centralindia
 RESOURCE_GROUP=enjazi-core-rg            # also in .github/workflows/deploy.yml
 PG_SERVER=enjazi-core-db                 # globally unique: <name>.postgres.database.azure.com
-PG_ADMIN_USER=enjazi
+PG_ADMIN_USER=enjaziadmin                # the server's administrator login
 PG_DATABASE=enjazi_core
 # Must be a standard environment, not Express: Express has no custom domains.
 CONTAINERAPPS_ENV=enjazi-core-cae
 APP_NAME=enjazi-app                      # also in .github/workflows/deploy.yml
 
 : "${PG_ADMIN_PASSWORD:?set PG_ADMIN_PASSWORD}"
-# Letters and digits only, so the password needs no quoting in the connection
-# string or the YAML below. Upper, lower and digits meet Azure's complexity rule.
-if ! [[ "$PG_ADMIN_PASSWORD" =~ ^[A-Za-z0-9]{16,}$ ]]; then
-  echo "PG_ADMIN_PASSWORD must be 16 or more letters and digits" >&2
+# Letters, digits and hyphens need no quoting in the connection string or the
+# YAML below. A leading hyphen would be read by az as an option. Upper, lower
+# and digits meet Azure's complexity rule.
+if ! [[ "$PG_ADMIN_PASSWORD" =~ ^[A-Za-z0-9][A-Za-z0-9-]{15,}$ ]]; then
+  echo "PG_ADMIN_PASSWORD must be 16 or more letters, digits and hyphens, not starting with a hyphen" >&2
   exit 1
 fi
 ADMIN_EMAIL="${ADMIN_EMAIL:-}"

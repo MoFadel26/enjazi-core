@@ -44,7 +44,7 @@ is in `appsettings*.json` or in the image.
 
 | Variable | Required | Value |
 |---|---|---|
-| `PG_ADMIN_PASSWORD` | always | 16 or more letters and digits. Use the same value on every run; the server is set to it |
+| `PG_ADMIN_PASSWORD` | always | 16 or more letters, digits and hyphens, not starting with a hyphen. Use the same value on every run; the server is set to it, and every app on it uses it |
 | `IMAGE` | first run | Image to run. Later runs keep the running one unless this is set |
 | `CLERK_AUTHORITY` | always | Clerk Frontend API URL, e.g. `https://example-1.clerk.accounts.dev` |
 | `ADMIN_EMAIL` | no | Becomes `Bootstrap__AdminEmail` |
